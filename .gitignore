@@ -1,0 +1,15 @@
+node_modules/
+.env
+*.log
+.DS_Store
+.vercel
+
+# local working files
+exports/
+teal_wizard_staff_*
+pixel_import_skill_test.png
+.codex-write-test
+public/assets/
+.claude/
+.mcp.json
+media/

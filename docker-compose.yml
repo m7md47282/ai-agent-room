@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: agent-room-pg
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agentroom
+      POSTGRES_PASSWORD: agentroom
+      POSTGRES_DB: agentroom
+    ports:
+      # Not the usual 5432, so it can run next to another Postgres.
+      - "5437:5432"
+    volumes:
+      - agent-room-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentroom -d agentroom"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  agent-room-pgdata:

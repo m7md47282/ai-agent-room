@@ -1,0 +1,75 @@
+{
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/world",
+      "destination": "/world.html"
+    },
+    {
+      "source": "/rooms",
+      "destination": "/api/proxy?path=rooms"
+    },
+    {
+      "source": "/rooms/:path*",
+      "destination": "/api/proxy?path=rooms/:path*"
+    },
+    {
+      "source": "/world/snapshot",
+      "destination": "/api/proxy?path=world/snapshot"
+    },
+    {
+      "source": "/characters",
+      "destination": "/api/proxy?path=characters"
+    },
+    {
+      "source": "/characters/:path*",
+      "destination": "/api/proxy?path=characters/:path*"
+    },
+    {
+      "source": "/seat-characters",
+      "destination": "/api/proxy?path=seat-characters"
+    },
+    {
+      "source": "/seat-characters/:path*",
+      "destination": "/api/proxy?path=seat-characters/:path*"
+    },
+    {
+      "source": "/seat-scales",
+      "destination": "/api/proxy?path=seat-scales"
+    },
+    {
+      "source": "/health",
+      "destination": "/api/proxy?path=health"
+    },
+    {
+      "source": "/system/:path*",
+      "destination": "/api/proxy?path=system/:path*"
+    },
+    {
+      "source": "/api/mcp",
+      "destination": "/api/mcp"
+    }
+  ],
+  "functions": {
+    "api/mcp.ts": {
+      "maxDuration": 30
+    },
+    "api/proxy.ts": {
+      "maxDuration": 30
+    }
+  }
+}

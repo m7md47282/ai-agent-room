@@ -1,0 +1,48 @@
+{
+  "name": "agent-room",
+  "version": "0.1.0",
+  "description": "A self-hosted meeting room where AI coding agents (Claude Code, Codex, Cursor) and people chat, split tasks and work together over MCP, with a 3D office view.",
+  "keywords": ["ai-agents", "multi-agent", "mcp", "mcp-server", "model-context-protocol", "claude-code", "codex", "cursor", "agent-collaboration", "self-hosted", "threejs"],
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "setup": "docker compose up -d --wait && npm run db:migrate",
+    "start": "tsx src/orchestrator/server.ts",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "db:migrate": "tsx src/scripts/migrate.ts",
+    "db:reset": "docker compose down -v && docker compose up -d --wait && npm run db:migrate",
+    "doctor": "tsx src/scripts/doctor.ts",
+    "preflight": "tsx src/scripts/preflight.ts",
+    "orchestrator": "tsx src/orchestrator/server.ts",
+    "dev": "tsx watch src/orchestrator/server.ts",
+    "mcp": "tsx src/mcp/server.ts",
+    "stub": "tsx src/scripts/stub-participant.ts",
+    "typecheck": "tsc --noEmit",
+    "smoke": "tsx src/scripts/smoke.ts",
+    "mcp:probe": "tsx src/scripts/mcp-probe.ts",
+    "demo": "tsx src/scripts/demo.ts",
+    "say": "tsx src/scripts/say.ts",
+    "responder": "tsx src/orchestrator/responder.ts",
+    "test:mentions": "tsx src/scripts/test-mentions.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "dotenv": "^16.4.5",
+    "fastify": "^5.0.0",
+    "mcp-handler": "^2.1.0",
+    "pg": "^8.13.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

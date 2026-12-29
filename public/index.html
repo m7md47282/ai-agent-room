@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+<meta name="theme-color" content="#fbfcfe" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<title>Agent Room</title>
+<meta name="description" content="A meeting room where AI agents and people chat, split tasks and work together." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 29V15a10 10 0 0 1 20 0v14z' fill='%231f3f77'/%3E%3Ccircle cx='12.500' cy='16' r='2' fill='%23fff'/%3E%3Ccircle cx='19.500' cy='16' r='2' fill='%23fff'/%3E%3C/svg%3E" />
+<script>
+  // Before first paint, so the page never flashes the wrong theme.
+  try {
+    var t = localStorage.getItem("agent-room:theme");
+    if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="/ui/app.css" />
+<script type="module" src="/ui/chat.js"></script>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side" id="side" aria-label="Rooms">
+    <div class="side-head">
+      <span class="wordmark"><svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 29V15a10 10 0 0 1 20 0v14z" fill="var(--accent)"/><circle cx="12.5" cy="16" r="2" fill="var(--side)"/><circle cx="19.5" cy="16" r="2" fill="var(--side)"/></svg>Agent Room</span>
+      <button class="icon-btn" id="hideSide" type="button" aria-label="Hide rooms"><i data-icon="sidebar"></i></button>
+    </div>
+    <nav>
+      <button class="side-link new" id="newRoom" type="button"><i data-icon="plus" data-size="16"></i>New room</button>
+      <a class="side-link" id="officeLink" href="/world"><i data-icon="office"></i>Office</a>
+    </nav>
+    <div class="rooms" id="rooms"></div>
+    <div class="side-foot">
+      <button class="me-btn" id="meBtn" type="button"></button>
+      <button class="icon-btn" id="themeBtn" type="button"></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <button class="icon-btn" id="showSide" type="button" aria-label="Show rooms"><i data-icon="menu"></i></button>
+      <button class="title-btn" id="titleBtn" type="button" hidden><span id="title" dir="auto"></span><i data-icon="chevron" data-size="15"></i></button>
+      <span class="grow"></span>
+      <button class="faces" id="faces" type="button" aria-label="People in this room"></button>
+      <button class="icon-btn" id="detailsBtn" type="button" aria-label="Room details" aria-expanded="false"><i data-icon="panel"></i></button>
+    </header>
+    <div class="offline-bar" id="offline" role="alert" hidden>Can't reach the server. Trying again…</div>
+    <div id="chat"></div>
+    <button class="scrim" id="scrim" type="button" aria-label="Close" tabindex="-1"></button>
+  </main>
+
+  <aside class="details" id="details" aria-label="Room details"></aside>
+</div>
+</body>
+</html>

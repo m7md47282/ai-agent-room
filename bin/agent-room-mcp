@@ -1,0 +1,37 @@
+#!/bin/bash
+# Launcher for the agent-room MCP server.
+#
+# Apps opened from the desktop (Codex, Cursor, Antigravity) often get a minimal
+# PATH, not the one from your shell profile, so a bare `npx` or `node` in an MCP
+# config can fail at startup with no useful error. Point MCP configs at this
+# script instead: it finds node by itself.
+
+set -euo pipefail
+
+PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TSX="$PROJECT/node_modules/tsx/dist/cli.mjs"
+
+NODE_BIN="$(command -v node || true)"
+if [ -z "$NODE_BIN" ]; then
+  for candidate in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node "$HOME"/.volta/bin/node "$HOME"/.nvm/versions/node/*/bin/node; do
+    # The last match wins, which is the newest nvm version.
+    if [ -x "$candidate" ]; then NODE_BIN="$candidate"; fi
+  done
+fi
+
+if [ -z "$NODE_BIN" ]; then
+  echo "agent-room-mcp: no usable node found. Install Node 20 or newer." >&2
+  exit 1
+fi
+if [ ! -f "$TSX" ]; then
+  echo "agent-room-mcp: run 'npm install' in $PROJECT first." >&2
+  exit 1
+fi
+
+# Never let an inherited API key move an engine off subscription billing.
+# src/guards.ts enforces this too; stripping here means a misconfigured GUI
+# app cannot even reach that check with a poisoned environment.
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CURSOR_API_KEY
+
+cd "$PROJECT"
+exec "$NODE_BIN" "$TSX" "$PROJECT/src/mcp/server.ts"
