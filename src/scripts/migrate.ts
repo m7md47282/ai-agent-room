@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { config } from "../config.js";
 import { closePool, pool } from "../db.js";
 
-const sql = readFileSync(join(config.projectRoot, "db", "schema.sql"), "utf8");
+const sql = ["schema.sql", "companies.sql"]
+  .map((file) => readFileSync(join(config.projectRoot, "db", file), "utf8"))
+  .join("\n");
 
 try {
   await pool.query(sql);

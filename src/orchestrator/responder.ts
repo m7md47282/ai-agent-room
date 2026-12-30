@@ -105,7 +105,7 @@ function buildPrompt(
 ): string {
   const transcript = recent
     .slice(-12)
-    .map((m) => `${m.author}: ${m.body}`)
+    .map((m) => `${m.author}: ${m.body || "(sent a picture)"}`)
     .join("\n");
 
   return [

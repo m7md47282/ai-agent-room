@@ -1,13 +1,20 @@
 /* The conversation: transcript, live updates and composer.
  * Used full-page in the chat and as the side panel in the office. */
 
-import { api, asMe, clockText, copyText, dayText, h, icon, isLocal, me, openMenu, roomPath, seatDialog, store, syncClock, toast } from "./core.js";
+import { api, asMe, clockText, copyText, dayText, h, icon, isLocal, me, openMenu, roomPath, seatDialog, session, store, syncClock, toast } from "./core.js";
 import { markdown } from "./markdown.js";
 import { avatar } from "./look.js";
+import { MAX_PICTURES, picturesIn, preparePicture } from "./pictures.js";
 
 const PAGE = 100;
 const GROUP_MS = 5 * 60_000;
 const COARSE = matchMedia("(pointer: coarse)");
+
+function mentionNote(seat) {
+  if (seat.everyone) return "everyone in this room";
+  if (!seat.agent) return seat.role;
+  return seat.agent.usable === false ? `only for ${seat.agent.owner}` : `${seat.agent.owner}'s agent`;
+}
 
 export class ChatPane {
   /**
@@ -21,6 +28,7 @@ export class ChatPane {
     this.gen = 0;
     this.seats = [];
     this.room = null;
+    this.pictures = [];
     this.build();
     addEventListener("seat-change", () => { this.paintSeat(); if (this.slug) this.open(this.slug, true); });
   }
@@ -37,12 +45,14 @@ export class ChatPane {
       oninput: () => this.onInput(), onkeydown: (e) => this.onKey(e), onblur: () => setTimeout(() => this.closeMentions(), 150),
     });
     this.sendBtn = h("button", { class: "send", type: "submit", disabled: true, "aria-label": "Send message" }, icon("send", 18));
-    this.seatBtn = h("button", { class: "seat-btn", type: "button", title: "Change your name", onclick: () => seatDialog() });
+    this.seatBtn = h("button", { class: "seat-btn", type: "button", title: session ? "You" : "Change your name", disabled: Boolean(session), onclick: () => seatDialog() });
     this.plusBtn = h("button", { class: "icon-btn outline", type: "button", "aria-label": "Add", onclick: () => this.plusMenu() }, icon("plus", 18));
     this.mentionBox = h("div", { class: "mentions", role: "listbox", hidden: true });
+    this.filePick = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, onchange: () => { this.addPictures([...this.filePick.files]); this.filePick.value = ""; } });
+    this.tray = h("div", { class: "tray", hidden: true });
     this.notice = h("div", { class: "notice", hidden: true });
     this.form = h("form", { class: "composer", onsubmit: (e) => { e.preventDefault(); this.send(); } },
-      this.mentionBox, this.input,
+      this.mentionBox, this.filePick, this.tray, this.input,
       h("div", { class: "composer-row" }, this.plusBtn, h("span", { class: "grow" }), this.seatBtn, this.sendBtn));
     // Tapping anywhere on the card starts typing, as in any chat app.
     this.form.addEventListener("pointerdown", (e) => {
@@ -51,6 +61,19 @@ export class ChatPane {
         this.input.focus();
       }
     });
+    this.input.addEventListener("paste", (e) => {
+      const files = picturesIn(e.clipboardData);
+      // Copied text can bring a picture of itself along. Then the text is what was meant.
+      if (files.length && !e.clipboardData.getData("text/plain")) { e.preventDefault(); this.addPictures(files); }
+    });
+    this.root.addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); this.form.classList.add("dropping"); } });
+    this.root.addEventListener("dragleave", (e) => { if (!this.root.contains(e.relatedTarget)) this.form.classList.remove("dropping"); });
+    this.root.addEventListener("drop", (e) => {
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      this.form.classList.remove("dropping");
+      this.addPictures(picturesIn(e.dataTransfer));
+    });
     this.dock = h("div", { class: "dock" }, this.jump, h("div", { class: "column" }, this.notice, this.form));
     this.root.classList.add("chat-pane");
     this.root.replaceChildren(this.scroller, this.dock);
@@ -58,7 +81,7 @@ export class ChatPane {
   }
 
   paintSeat() {
-    this.seatBtn.replaceChildren(h("span", { dir: "ltr" }, me.name), icon("chevron", 14));
+    this.seatBtn.replaceChildren(h("span", { dir: "ltr" }, me.name), ...(session ? [] : [icon("chevron", 14)]));
   }
 
   /* --------------------------------------------------------------- opening */
@@ -67,6 +90,7 @@ export class ChatPane {
     if (slug === this.slug && !keepPlace) return;
     this.saveDraft();
     this.stop();
+    if (slug !== this.slug) this.setPictures([]);
     const gen = ++this.gen;
     this.abort = new AbortController();
     this.slug = slug;
@@ -273,16 +297,22 @@ export class ChatPane {
   }
 
   messageEl(m, mine, grouped) {
-    const mentions = m.meta?.mentions ?? [];
+    const mentions = [...(m.meta?.mentions ?? []), ...(m.meta?.all ? ["all"] : [])];
     const body = h("div", { class: "body", dir: "auto" });
     body.append(markdown(m.body, mentions));
+    const pictures = (m.meta?.images ?? []).map(({ id, src }) => {
+      const url = src ?? roomPath(this.slug, `/images/${encodeURIComponent(id)}`);
+      const img = h("img", { src: url, alt: `Picture from ${m.author}`, loading: "lazy", onerror: () => img.replaceWith(h("span", { class: "broken" }, "Couldn't load this picture")) });
+      return src ? h("span", {}, img) : h("a", { href: url, target: "_blank", rel: "noopener", title: "Open the picture" }, img);
+    });
     const copy = h("button", { class: "icon-btn tiny", type: "button", title: "Copy", "aria-label": "Copy message", "data-icon-only": "1" }, icon("copy", 16));
     copy.dataset.iconOnly = "1";
     copy.addEventListener("click", () => copyText(m.body, copy));
     return h("article", { class: `msg ${mine ? "mine" : "theirs"} ${grouped ? "grouped" : ""}` },
       !mine && !grouped && h("header", {}, avatar(this.hooks.lookOf(m.author), 26), h("b", { dir: "ltr" }, m.author)),
-      body,
-      h("footer", {}, copy, h("time", {}, clockText(m.created_at))));
+      pictures.length > 0 && h("div", { class: "pictures" }, pictures),
+      m.body && body,
+      h("footer", {}, m.body && copy, h("time", {}, clockText(m.created_at))));
   }
 
   paintEmpty() {
@@ -323,7 +353,35 @@ export class ChatPane {
     this.input.style.height = `${Math.min(this.input.scrollHeight, innerHeight * 0.4)}px`;
   }
 
-  syncSend() { this.sendBtn.disabled = !this.input.value.trim() || this.room?.status === "closed"; }
+  syncSend() {
+    const nothing = !this.input.value.trim() && !this.pictures.length;
+    this.sendBtn.disabled = nothing || this.room?.status === "closed";
+  }
+
+  async addPictures(files) {
+    const slug = this.slug;
+    if (!slug || !files.length || this.room?.status === "closed") return;
+    const space = MAX_PICTURES - this.pictures.length;
+    if (files.length > space) toast(`Up to ${MAX_PICTURES} pictures in one message.`, "bad");
+    for (const file of files.slice(0, Math.max(0, space))) {
+      try {
+        const picture = await preparePicture(file);
+        if (slug !== this.slug) return;
+        this.setPictures([...this.pictures, picture].slice(0, MAX_PICTURES));
+      } catch (err) {
+        toast(err.message, "bad");
+      }
+    }
+    this.input.focus();
+  }
+
+  setPictures(pictures) {
+    this.pictures = pictures;
+    this.tray.hidden = !pictures.length;
+    this.tray.replaceChildren(...pictures.map((src, i) => h("div", { class: "thumb" }, h("img", { src, alt: `Picture ${i + 1} to send` }),
+      h("button", { type: "button", "aria-label": `Remove picture ${i + 1}`, onclick: () => this.setPictures(this.pictures.filter((_, k) => k !== i)) }, icon("close", 13)))));
+    this.syncSend();
+  }
 
   onInput() {
     this.grow();
@@ -345,15 +403,17 @@ export class ChatPane {
 
   async send() {
     const body = this.input.value.trim();
-    if (!body || !this.slug || this.sendBtn.disabled) return;
+    const images = this.pictures;
+    if ((!body && !images.length) || !this.slug || this.sendBtn.disabled) return;
     const slug = this.slug;
+    this.setPictures([]);
     this.input.value = "";
     store.set(`draft:${slug}`, "");
     this.grow();
     this.syncSend();
 
     // Shown at once, then replaced by the real one.
-    const ghost = this.messageEl({ body, author: me.name, created_at: new Date().toISOString(), meta: {} }, true, false);
+    const ghost = this.messageEl({ body, author: me.name, created_at: new Date().toISOString(), meta: { images: images.map((src) => ({ src })) } }, true, false);
     ghost.classList.add("sending");
     this.list.append(ghost);
     this.empty.hidden = true;
@@ -361,8 +421,12 @@ export class ChatPane {
     this.toBottom(true);
 
     try {
-      const { seq } = await asMe(slug, (author) =>
-        api(roomPath(slug, "/say"), { method: "POST", body: { author, body, counts_toward_ceiling: false } }));
+      const { seq, not_shared: notShared = [] } = await asMe(slug, (author) =>
+        api(roomPath(slug, "/say"), { method: "POST", body: { author, body, images, counts_toward_ceiling: false } }));
+      if (notShared.length) {
+        const whose = notShared.map((n) => { const a = this.seats.find((s) => s.name === n)?.agent; return `${n} belongs to ${a?.owner ?? "someone else"}, who hasn't shared it with you`; });
+        toast(`${whose.join(". ")}. It won't answer.`, "bad");
+      }
       if (slug !== this.slug) return;
       if (this.shown.has(seq)) return ghost.remove();
       (this.pending ??= new Map()).set(seq, ghost);
@@ -372,6 +436,7 @@ export class ChatPane {
       toast(`Not sent: ${err.message}`, "bad");
       if (slug !== this.slug) return store.set(`draft:${slug}`, body);
       this.input.value = this.input.value ? `${body}\n${this.input.value}` : body;
+      this.setPictures([...images, ...this.pictures].slice(0, MAX_PICTURES));
       this.grow();
       this.syncSend();
       this.paintEmpty();
@@ -380,9 +445,10 @@ export class ChatPane {
 
   plusMenu() {
     openMenu(this.plusBtn, [
+      { label: "Add a picture", icon: "picture", action: () => this.filePick.click() },
       { label: "Mention someone", icon: "at", action: () => this.insert("@"), disabled: this.seats.length < 2 },
       this.hooks.onNewTask && { label: "New task", icon: "tasks", action: () => this.hooks.onNewTask() },
-      this.hooks.onInvite && { label: "Invite an agent", icon: "people", action: () => this.hooks.onInvite() },
+      this.hooks.onInvite && { label: session ? "Bring an agent" : "Invite an agent", icon: "robot", action: () => this.hooks.onInvite() },
     ]);
   }
 
@@ -401,7 +467,9 @@ export class ChatPane {
     const hit = this.input.value.slice(0, at).match(/(?:^|[^\w@])@([a-zA-Z0-9_-]*)$/);
     if (!hit) return this.closeMentions();
     const q = hit[1].toLowerCase();
-    this.matches = this.seats.filter((s) => s.name !== me.name && s.name.toLowerCase().startsWith(q)).slice(0, 8);
+    const others = this.seats.filter((s) => s.name !== me.name);
+    const everyone = others.length > 1 && !others.some((s) => s.name.toLowerCase() === "all") ? [{ name: "all", everyone: true }] : [];
+    this.matches = [...everyone, ...others].filter((s) => s.name.toLowerCase().startsWith(q)).slice(0, 8);
     if (!this.matches.length) return this.closeMentions();
     this.mentionStart = at - hit[1].length - 1;
     this.mentionAt = 0;
@@ -412,7 +480,8 @@ export class ChatPane {
     this.mentionBox.replaceChildren(...this.matches.map((s, i) => h("button", {
       type: "button", role: "option", tabIndex: -1, "aria-selected": String(i === this.mentionAt),
       onpointerdown: (e) => { e.preventDefault(); this.pickMention(s); },
-    }, avatar(this.hooks.lookOf(s.name), 24), h("b", { dir: "ltr" }, s.name), h("small", {}, s.role))));
+    }, s.everyone ? h("span", { class: "at-all" }, icon("people", 16)) : avatar(this.hooks.lookOf(s.name), 24),
+      h("b", { dir: "ltr" }, s.name), h("small", {}, mentionNote(s)))));
     this.mentionBox.hidden = false;
   }
 

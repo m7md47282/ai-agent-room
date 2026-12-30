@@ -248,6 +248,12 @@ a { color: inherit; }
 .table table { border-collapse: collapse; font: 14.5px/1.5 var(--sans); }
 .table th, .table td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: normal; }
 .att { display: block; max-width: min(100%, 440px); max-height: 380px; margin: 6px 0; border-radius: 12px; }
+/* A fixed height, so the chat doesn't jump while pictures load. */
+.pictures { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.msg.mine .pictures { justify-content: flex-end; }
+.pictures > * { display: block; max-width: 100%; }
+.pictures img { display: block; height: 220px; min-width: 90px; max-width: 100%; object-fit: cover; border: 1px solid var(--line); border-radius: 14px; }
+.pictures > :not(:only-child) img { height: 150px; }
 .broken { color: var(--ink-3); font: 13px var(--sans); }
 
 .empty { margin: auto 0; padding-block: 24px; text-align: center; }
@@ -263,6 +269,11 @@ a { color: inherit; }
 .composer { position: relative; padding: 14px 10px 10px 14px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); box-shadow: var(--shadow); cursor: text; }
 .composer:focus-within { border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
 .composer.disabled { opacity: .6; }
+.composer.dropping { border: 1px dashed var(--accent); }
+.tray { display: flex; flex-wrap: wrap; gap: 10px; padding: 0 4px 12px; }
+.thumb { position: relative; }
+.thumb img { display: block; width: 68px; height: 68px; object-fit: cover; border: 1px solid var(--line); border-radius: 12px; }
+.thumb button { position: absolute; top: -7px; inset-inline-end: -7px; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 2px solid var(--card); border-radius: 50%; background: var(--ink); color: var(--card); }
 .composer-text { display: block; width: 100%; min-height: 26px; padding: 0 4px; border: 0; outline: none; background: none; resize: none; font-size: 16px; line-height: 1.5; }
 .composer-text::placeholder { color: var(--ink-3); }
 .composer-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
@@ -274,6 +285,7 @@ a { color: inherit; }
 .mentions { position: absolute; inset-inline: 0; bottom: calc(100% + 8px); z-index: 5; padding: 5px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: var(--shadow-2); }
 .mentions button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 0 9px; border: 0; border-radius: 9px; background: none; text-align: start; }
 .mentions button[aria-selected="true"], .mentions button:hover { background: var(--hover); }
+.at-all { display: flex; align-items: center; justify-content: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
 .mentions b { font-weight: 550; }
 .mentions small { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jump { position: absolute; z-index: 3; bottom: calc(100% + 6px); left: 50%; margin-left: -18px; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--card); box-shadow: var(--shadow); }
@@ -390,3 +402,45 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* ------------------------------------------------------ accounts & companies */
+
+.gate { min-height: 100%; height: auto; overflow: auto; }
+.gate main { display: flex; flex-direction: column; gap: 28px; width: min(400px, 100%); margin: 0 auto; padding: max(12vh, 32px) 20px calc(40px + var(--safe-b)); }
+.gate .wordmark { justify-content: center; font-size: 26px; }
+.gate form { display: flex; flex-direction: column; gap: 18px; }
+.gate h1 { margin: 0; font: 500 28px/1.2 var(--serif); }
+.gate p { margin: 0; }
+.gate .btn.primary { min-height: 44px; justify-content: center; }
+.gate .seg { width: 100%; }
+.gate .seg button { flex: 1; }
+
+.live { display: flex; flex-direction: column; gap: 16px; }
+.list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 12px; }
+.list li { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 8px 8px 8px 14px; }
+.list li + li { border-top: 1px solid var(--line); }
+.list li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.list b { font-weight: 550; overflow-wrap: anywhere; }
+.list small, .choices small, .access-line small, .who small { color: var(--ink-2); font-size: 13px; }
+.copy-line.big code { font-size: 18px; letter-spacing: .06em; }
+.copy-line code { white-space: pre-wrap; }
+
+.choices { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.choices label { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 9px 14px; cursor: pointer; }
+.choices label + label { border-top: 1px solid var(--line); }
+.choices label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.choices input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.choices span { display: flex; flex-direction: column; min-width: 0; }
+.choices b { font-weight: 550; }
+
+.access-line { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); text-align: start; }
+.access-line:hover { border-color: var(--accent); }
+.access-line > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; }
+.access-line > .ico:last-child { transform: rotate(-90deg); }
+.who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who small { font-weight: 400; }
+.room-link .locked { display: flex; color: var(--ink-3); }
+.people li > .icon-btn { margin-inline-start: auto; flex: none; }
+.sheet:focus, .sheet:focus-visible { outline: none; }
+.copy-line code { background: none; padding: 0; }

@@ -5,10 +5,11 @@
 
 import * as THREE from "three";
 import { MapControls } from "/ui/vendor/MapControls.js";
-import { $, agoText, api, closeRoomFlow, deleteRoomFlow, editRoomDialog, ENGINES, fill, h, hydrateIcons, icon, joinRoom, leaveRoomFlow, me, newRoomDialog, openDialog, openMenu, presenceOf, roomPath, store, syncClock, theme, toast } from "./core.js";
+import { $, agoText, api, closeRoomFlow, deleteRoomFlow, editRoomDialog, ENGINES, fill, h, hydrateIcons, icon, joinRoom, leaveRoomFlow, me, newRoomDialog, openDialog, openMenu, presenceOf, roomPath, session, store, syncClock, theme, toast } from "./core.js";
 import { ChatPane } from "./chat-pane.js";
 import { inviteDialog, newTaskDialog } from "./details.js";
 import { OBJECTS } from "./credits.js";
+import { afterNewRoom, roomAccessDialog } from "./account.js";
 import { avatar, lookFor, PEOPLE } from "./look.js";
 import { Figure } from "./figure.js";
 import * as F from "./furniture.js";
@@ -17,6 +18,20 @@ import { contactShadows, studioLight, tune } from "./studio.js";
 const PHONE = matchMedia("(max-width: 760px)");
 const STILL = matchMedia("(prefers-reduced-motion: reduce)");
 const stage = $("stage"), canvas = $("scene");
+
+/* The loader in world.html stays until the first picture is drawn. */
+let arrived = 0.06;
+THREE.DefaultLoadingManager.onProgress = (_, done, total) => {
+  // More files turn up along the way; the bar only moves forward.
+  arrived = Math.max(arrived, 0.06 + 0.94 * (done / total));
+  $("openingBar").style.setProperty("--part", arrived);
+};
+function opened() {
+  THREE.DefaultLoadingManager.onProgress = undefined;
+  $("world").classList.remove("opening");
+  $("opening").classList.add("done");
+  setTimeout(() => $("opening").remove(), 400);
+}
 
 let world = { rooms: [], characters: [], seat_characters: [], seat_scales: [] };
 
@@ -28,6 +43,7 @@ try {
 } catch {
   $("stageNote").hidden = false;
   $("stageNote").replaceChildren(h("h1", {}, "The office needs 3D graphics"), h("p", {}, "This browser has them turned off. The chat has everything else."), h("a", { class: "btn primary", href: "/" }, "Go to the chat"));
+  opened();
   throw new Error("WebGL is not available");
 }
 tune(renderer);
@@ -493,7 +509,7 @@ function tagRooms() {
       roomTags.set(cell.key, tag);
     }
     tag.cell = cell;
-    fill(tag.el, h("span", { dir: "auto" }, cell.title), cell.people > 0 && h("small", {}, String(cell.people)), cell.room?.status === "paused" && h("small", {}, "paused"));
+    fill(tag.el, cell.room?.visibility === "closed" && icon("lock", 14), h("span", { dir: "auto" }, cell.title), cell.people > 0 && h("small", {}, String(cell.people)), cell.room?.status === "paused" && h("small", {}, "paused"));
     tag.at = cell.kind === "zone" ? zoneTag(cell) : new THREE.Vector3(cell.x, 2.25, cell.z - ROOM.d / 2);
   }
   for (const [key, tag] of roomTags) if (!wanted.has(key)) { tag.el.remove(); roomTags.delete(key); }
@@ -646,7 +662,7 @@ async function refresh() {
     const before = lastSaid.get(room.slug);
     const stamp = m ? m.created_at + m.author : "";
     lastSaid.set(room.slug, stamp);
-    if (before !== undefined && before !== stamp && m?.kind === "say") say(m.author, m.body);
+    if (before !== undefined && before !== stamp && m?.kind === "say") say(m.author, m.body || "Sent a picture");
   }
 }
 
@@ -745,11 +761,12 @@ function roomMenu(anchor, room, participants) {
   openMenu(anchor, [
     { label: "Open in full chat", icon: "chat", action: () => { location.href = `/?room=${encodeURIComponent(room.slug)}`; } },
     inside ? { label: "Leave room", icon: "door", action: act(() => leaveRoomFlow(room)) } : { label: "Join room", icon: "door", action: act(() => joinRoom(room.slug)) },
-    { label: "Invite an agent", icon: "people", action: () => inviteDialog(room) },
+    session && { label: "Who can enter", icon: "key", action: act(() => roomAccessDialog(room)) },
+    { label: session ? "Bring an agent" : "Invite an agent", icon: "robot", action: act(() => inviteDialog(room)) },
     { label: "Edit name and goal", icon: "edit", action: act(() => editRoomDialog(room)) },
     "-",
-    { label: "Close room", icon: "lock", action: act(() => closeRoomFlow(room)) },
-    { label: "Delete room", icon: "trash", danger: true, disabled: room.slug === "main", action: act(() => deleteRoomFlow(room)) },
+    { label: "End room", icon: "lock", disabled: session && !room.can_manage, action: act(() => closeRoomFlow(room)) },
+    { label: "Delete room", icon: "trash", danger: true, disabled: room.slug === "main" || (session && !room.can_manage), action: act(() => deleteRoomFlow(room)) },
   ]);
 }
 
@@ -758,6 +775,8 @@ async function createRoom() {
   if (!slug) return;
   await refresh();
   openRoom(slug);
+  const made = world.rooms.find((r) => r.room.slug === slug)?.room;
+  if (made) await afterNewRoom(made).then(refresh, (err) => toast(err.message, "bad"));
 }
 
 /* --------------------------------------------------------------- pointing */
@@ -1086,7 +1105,7 @@ addEventListener("keydown", (e) => {
 resize();
 await F.ready;
 await refresh();
-requestAnimationFrame(loop);
+requestAnimationFrame((now) => { loop(now); requestAnimationFrame(opened); });
 const asked = new URLSearchParams(location.search).get("room");
 $("backBtn").href = store.get("room") ? `/?room=${encodeURIComponent(store.get("room"))}` : "/";
 if (asked && !PHONE.matches && world.rooms.some((r) => r.room.slug === asked)) openRoom(asked);

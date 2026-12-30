@@ -1,7 +1,8 @@
 /* The chat page: room list, conversation, details. */
 
-import { $, api, closeRoomFlow, deleteRoomFlow, editRoomDialog, h, hydrateIcons, icon, leaveRoomFlow, me, newRoomDialog, openMenu, presenceOf, roomPath, seatDialog, store, theme, toast } from "./core.js";
+import { $, api, closeRoomFlow, deleteRoomFlow, editRoomDialog, h, hydrateIcons, icon, leaveRoomFlow, me, newRoomDialog, openMenu, presenceOf, roomPath, seatDialog, session, store, theme, toast } from "./core.js";
 import { ChatPane } from "./chat-pane.js";
+import { accountMenu, afterNewRoom, agentsDialog, invitePeopleDialog, roomAccessDialog } from "./account.js";
 import { Details, inviteDialog, newTaskDialog } from "./details.js";
 import { avatar, lookFor } from "./look.js";
 
@@ -47,7 +48,7 @@ const pane = new ChatPane($("chat"), {
       h("h1", {}, `${part}, ${name}`),
       h("p", { dir: "auto" }, pane.room?.goal || "Say what you want done, or bring in an agent to help."),
       pane.room?.status !== "closed" && h("div", { class: "row wrap" },
-        h("button", { class: "btn", type: "button", onclick: () => inviteDialog(pane.room) }, icon("people", 17), "Invite an agent"),
+        h("button", { class: "btn", type: "button", onclick: () => inviteDialog(pane.room) }, icon("robot", 17), session ? "Bring an agent" : "Invite an agent"),
         h("button", { class: "btn", type: "button", onclick: () => edit(pane.room) }, icon("edit", 17), pane.room?.goal ? "Edit the goal" : "Set a goal")),
     ].filter(Boolean);
   },
@@ -106,7 +107,7 @@ function paintRooms() {
   const group = (title, list) => list.length ? [h("h2", {}, title), ...list.map(roomRow)] : [];
   // Keep the keyboard where it was; this list repaints on every message.
   const focused = document.activeElement?.closest?.(".room-link")?.dataset.slug;
-  $("rooms").replaceChildren(...group("Rooms", live), ...group("Closed", closed));
+  $("rooms").replaceChildren(...group("Rooms", live), ...group("Ended", closed));
   if (focused) $("rooms").querySelector(`[data-slug="${CSS.escape(focused)}"] button`)?.focus({ preventScroll: true });
 }
 
@@ -115,6 +116,7 @@ function roomRow(r) {
   more.addEventListener("click", () => roomMenu(more, r));
   return h("div", { class: `room-link ${r.slug === pane.slug ? "active" : ""} ${unread(r) ? "unread" : ""}`, "data-slug": r.slug },
     h("button", { type: "button", dir: "auto", title: r.goal || r.title, "aria-current": r.slug === pane.slug ? "page" : null, onclick: () => openRoom(r.slug) }, r.title),
+    r.visibility === "closed" && h("span", { class: "locked", title: "Closed room: invited people only" }, icon("lock", 15)),
     r.status === "paused" && h("span", { class: "tag" }, "Paused"),
     unread(r) && h("span", { class: "badge", title: "New messages" }), more);
 }
@@ -123,14 +125,15 @@ function roomMenu(anchor, r) {
   const seated = r.slug === pane.slug && pane.seats.some((s) => s.name === me.name);
   openMenu(anchor, [
     { label: "Edit name and goal", icon: "edit", action: () => edit(r) },
-    { label: "Invite an agent", icon: "people", action: () => inviteDialog(r), disabled: r.status === "closed" },
+    session && { label: "Who can enter", icon: "key", action: () => change(() => roomAccessDialog(r)) },
+    { label: session ? "Bring an agent" : "Invite an agent", icon: "robot", action: () => change(() => inviteDialog(r)), disabled: r.status === "closed" },
     { label: "See it in the office", icon: "office", action: () => { location.href = `/world?room=${encodeURIComponent(r.slug)}`; }, disabled: r.status === "closed" },
     seated && { label: "Leave room", icon: "door", action: () => change(() => leaveRoomFlow(r)) },
     "-",
     r.status === "closed"
       ? { label: "Reopen room", icon: "lock", action: () => change(() => api(roomPath(r.slug), { method: "PATCH", body: { reopen: true } })) }
-      : { label: "Close room", icon: "lock", action: () => change(() => closeRoomFlow(r)) },
-    { label: "Delete room", icon: "trash", danger: true, disabled: r.slug === "main", action: () => change(async () => {
+      : { label: "End room", icon: "lock", disabled: session && !r.can_manage, action: () => change(() => closeRoomFlow(r)) },
+    { label: "Delete room", icon: "trash", danger: true, disabled: r.slug === "main" || (session && !r.can_manage), action: () => change(async () => {
       if (await deleteRoomFlow(r) && r.slug === pane.slug) { pane.close(); store.set("room", ""); history.replaceState({}, "", "/"); await loadRooms(); openFirst(); }
     }) },
   ]);
@@ -151,7 +154,8 @@ async function createRoom() {
   const slug = await newRoomDialog();
   if (!slug) return;
   await loadRooms();
-  openRoom(slug);
+  await openRoom(slug);
+  await change(() => afterNewRoom(rooms.find((r) => r.slug === slug)));
 }
 
 /* ------------------------------------------------------------------ panels */
@@ -193,10 +197,14 @@ $("detailsBtn").onclick = () => showDetails(!$("details").classList.contains("op
 $("faces").onclick = () => showDetails(true, "people");
 $("newRoom").onclick = createRoom;
 $("titleBtn").onclick = () => { const r = current(); if (r) roomMenu($("titleBtn"), r); };
-$("meBtn").onclick = seatDialog;
+$("invitePeople").hidden = !session?.company?.owner;
+$("invitePeople").onclick = () => invitePeopleDialog();
+$("agentsBtn").hidden = !session;
+$("agentsBtn").onclick = () => agentsDialog();
+$("meBtn").onclick = () => (session ? accountMenu($("meBtn")) : seatDialog());
 
 function paintMe() {
-  $("meBtn").replaceChildren(avatar(lookOf(me.name), 30), h("span", { dir: "ltr" }, me.name));
+  $("meBtn").replaceChildren(avatar(lookOf(me.name), 30), h("span", { class: "who" }, h("span", { dir: "ltr" }, me.name), session && h("small", { dir: "auto" }, session.company.name)));
 }
 function paintTheme() {
   const names = { auto: "Theme: same as device", light: "Theme: light", dark: "Theme: dark" };

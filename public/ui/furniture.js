@@ -177,9 +177,7 @@ export const thing = (name, colors) => prop(name, colors);
 export function reception(w) {
   const sign = drawn("sign", 1024, 420, (g, cw, ch) => {
     g.fillStyle = "#24407a"; g.fillRect(0, 0, cw, ch);
-    g.fillStyle = "#ffffff";
-    g.beginPath(); g.moveTo(130, 290); g.lineTo(130, 190); g.arc(195, 190, 65, Math.PI, 0); g.lineTo(260, 290); g.fill();
-    g.fillStyle = "#24407a"; for (const x of [172, 218]) { g.beginPath(); g.arc(x, 200, 13, 0, 7); g.fill(); }
+    if (surfaces.logo) g.drawImage(surfaces.logo.image, 84, 116, 188, 188);
     g.fillStyle = "#ffffff"; g.font = "500 122px 'New York', Georgia, serif"; g.textBaseline = "middle"; g.fillText("Agent Room", 310, 218);
   });
   const g = group(box(w, 1.75, 0.12, "#24407a", 0, 0.875, 0), place(cached(`sg${w}`, () => new THREE.PlaneGeometry(w * 0.94, w * 0.94 * 0.41)), sign, 0, 1.12, 0.066, FLAT));

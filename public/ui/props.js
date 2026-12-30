@@ -127,6 +127,7 @@ export const ready = (async () => {
       if (name === "wood") t.colorSpace = THREE.SRGBColorSpace;
       surfaces[name] = t;
     }, missing(name))),
+    images.loadAsync("/ui/logo.webp").then((t) => { surfaces.logo = t; }, missing("logo")),
   ]);
 })();
 

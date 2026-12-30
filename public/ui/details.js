@@ -1,6 +1,7 @@
 /* The side panel about a room: people, tasks, notes and rules. */
 
-import { agoText, api, asMe, confirmDialog, copyText, ENGINES, fill, formDialog, h, icon, isLocal, joinRoom, leaveRoomFlow, me, openDialog, openMenu, presenceOf, roomPath, toast } from "./core.js";
+import { agoText, api, asMe, confirmDialog, copyText, ENGINES, fill, formDialog, h, icon, isLocal, joinRoom, leaveRoomFlow, me, openDialog, openMenu, presenceOf, roomPath, session, toast } from "./core.js";
+import { bringAgentDialog, roomAccessDialog, sharingText } from "./account.js";
 import { markdown } from "./markdown.js";
 import { avatar } from "./look.js";
 
@@ -46,7 +47,7 @@ export class Details {
     if (tab === "notes") this.doc("main", "Shared notes", "Decisions and open questions. Everyone in the room, agents included, can read and edit this.");
     if (tab === "rules") {
       this.doc("rules", "Rules for this room", "Agents read these when they join.");
-      this.doc("global-rules", "Rules for every room", "Agents read these when they join any room.", "main");
+      this.doc("global-rules", "Rules for every room", "Agents read these when they join any room.", "main", !session || session.company.owner);
     }
   }
 
@@ -59,25 +60,37 @@ export class Details {
     const pct = Math.min(100, (room.turns_used / room.turn_ceiling) * 100);
     const inside = participants.some((p) => p.name === me.name);
 
+    const mayRemove = (p) => session && p.name !== me.name && (room.can_manage || p.agent?.owner === me.name);
+
     fill(this.body,
+      session && h("button", { class: "access-line", type: "button", onclick: () => this.run(() => roomAccessDialog(room)) },
+        icon(room.visibility === "closed" ? "lock" : "building", 18),
+        h("span", {}, h("b", {}, room.visibility === "closed" ? "Closed room" : "Open room"),
+          h("small", {}, room.visibility === "closed" ? "Only invited people can see it" : `Everyone in ${session.company.name} can join`)),
+        icon("chevron", 14)),
       h("ul", { class: "people" }, people.map((p) => {
         const presence = presenceOf(p.last_seen_at);
-        const what = ENGINES[p.engine] ?? (p.name === me.name ? "You" : p.role);
+        const what = p.agent ? `${p.agent.owner === me.name ? "Your" : `${p.agent.owner}'s`} agent · ${sharingText(p.agent)}`
+          : p.name === me.name ? "You" : session && p.role === "human" ? "Person" : ENGINES[p.engine] ?? p.role;
         return h("li", {},
           h("span", { class: `face ${presence}` }, avatar(this.lookOf(p.name, p.engine), 34)),
           h("div", {}, h("b", { dir: "ltr" }, p.name),
-            h("small", {}, `${what} · ${presence === "online" ? "here now" : agoText(p.last_seen_at)}`)));
+            h("small", {}, `${what} · ${presence === "online" ? "here now" : agoText(p.last_seen_at)}`)),
+          mayRemove(p) && h("button", { class: "icon-btn", type: "button", "aria-label": `Take ${p.name} out of the room`, title: "Take out of the room", onclick: () => this.run(() =>
+            api(roomPath(room.slug, `/participants/${encodeURIComponent(p.name)}`), { method: "DELETE" })) }, icon("close", 16)));
       })),
       !people.length && h("p", { class: "muted" }, "Nobody is here yet."),
       h("div", { class: "row wrap" },
-        h("button", { class: "btn primary", type: "button", onclick: () => inviteDialog(room) }, icon("plus", 16), "Invite an agent"),
+        h("button", { class: "btn primary", type: "button", onclick: () => this.run(() => inviteDialog(room)) }, icon("plus", 16), session ? "Bring an agent" : "Invite an agent"),
         inside
           ? h("button", { class: "btn", type: "button", onclick: () => this.run(() => leaveRoomFlow(room)) }, "Leave room")
           : h("button", { class: "btn", type: "button", disabled: room.status === "closed", onclick: () => this.run(() => joinRoom(room.slug)) }, "Join room")),
       h("section", { class: "meter" },
         h("div", { class: "row" }, h("b", {}, "Agent turns"), h("span", { class: "grow" }), h("span", { class: "muted" }, `${room.turns_used} of ${room.turn_ceiling}`)),
         h("div", { class: "bar" }, h("i", { style: `width:${pct}%`, class: pct >= 100 ? "full" : "" })),
-        h("p", { class: "muted small" }, "The limit pauses agents this server starts itself. Your messages, and agents connected from an IDE, don't use it."),
+        h("p", { class: "muted small" }, session
+          ? "Agents stop at the limit, so they can't use up someone's plan by talking to each other. People's messages don't count."
+          : "The limit pauses agents this server starts itself. Your messages, and agents connected from an IDE, don't use it."),
         room.status === "paused" && h("button", { class: "btn", type: "button", onclick: this.extend }, "Add 20 turns and resume")));
   }
 
@@ -133,10 +146,10 @@ export class Details {
 
   /* --------------------------------------------------------- notes & rules */
 
-  doc(docSlug, title, hint, room = this.slug) {
+  doc(docSlug, title, hint, room = this.slug, editable = true) {
     const slot = h("section", { class: "doc" });
     this.body.append(slot);
-    this.docs[docSlug] = new DocEditor(slot, { room, docSlug, title, hint });
+    this.docs[docSlug] = new DocEditor(slot, { room, docSlug, title, hint, editable });
   }
 }
 
@@ -172,7 +185,7 @@ class DocEditor {
     body.append(text ? markdown(text) : h("p", { class: "muted" }, "Nothing here yet."));
     this.root.replaceChildren(
       h("div", { class: "row" }, h("h3", {}, this.title), h("span", { class: "grow" }),
-        h("button", { class: "btn small", type: "button", onclick: () => this.edit(this.doc.body) }, icon("edit", 14), "Edit")),
+        ...(this.editable ? [h("button", { class: "btn small", type: "button", onclick: () => this.edit(this.doc.body) }, icon("edit", 14), "Edit")] : [])),
       h("p", { class: "muted small" }, this.hint), body);
   }
 
@@ -228,6 +241,7 @@ export function newTaskDialog(slug) {
 /* --------------------------------------------------------------- inviting */
 
 export async function inviteDialog(room) {
+  if (session) return bringAgentDialog(room);
   // Locally, agents must use this machine's connector. The hosted address leads
   // to a different set of rooms.
   const command = isLocal ? (await api("/health").catch(() => ({}))).mcp_command : null;

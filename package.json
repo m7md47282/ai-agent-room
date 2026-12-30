@@ -28,6 +28,7 @@
     "demo": "tsx src/scripts/demo.ts",
     "say": "tsx src/scripts/say.ts",
     "responder": "tsx src/orchestrator/responder.ts",
+    "test:companies": "tsx src/scripts/test-companies.ts",
     "test:mentions": "tsx src/scripts/test-mentions.ts"
   },
   "dependencies": {

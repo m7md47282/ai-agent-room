@@ -34,6 +34,17 @@
 .stage-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; color: var(--ink-2); }
 .stage-note h1 { font: 400 32px/1.2 var(--serif); color: var(--ink); }
 
+/* Covers the empty floor until the furniture has arrived. */
+.opening-view { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; background: var(--bg); text-align: center; transition: opacity .35s; }
+.opening-view.done { opacity: 0; pointer-events: none; }
+.opening-view img { animation: hello 1.8s ease-in-out infinite; }
+.opening-view p { max-width: 320px; font: 400 20px/1.35 var(--serif); }
+.opening-bar { width: 168px; height: 5px; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.opening-bar i { display: block; height: 100%; background: var(--accent); transform: scaleX(var(--part, .06)); transform-origin: left; transition: transform .3s; }
+.opening .view-tools, .opening .credits-link, .opening .world-top > :not(#backBtn) { visibility: hidden; }
+@keyframes hello { 50% { transform: translateY(-7px) rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .opening-view img { animation: none; } }
+
 .decor { position: absolute; left: 50%; bottom: calc(16px + var(--safe-b)); transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: calc(100% - 150px); padding: 10px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: var(--shadow-2); }
 .decor p { padding-inline: 4px; font-size: 13.5px; color: var(--ink-2); }
 .decor .items { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -65,6 +76,10 @@
 @media (max-width: 760px) {
   .world-top .float-btn span:not(.ico) { display: none; }
   .world-top .float-btn { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
+  /* The icon comes with the scripts, so the way back is a word until then. */
+  .world.opening #backBtn { width: auto; padding: 0 16px; border-radius: 22px; }
+  .world.opening #backBtn span { display: inline; }
+  .world.opening #backBtn i:empty { display: none; }
   .view-tools .float-btn { width: 44px; min-height: 44px; border-radius: 50%; }
   #zoomIn, #zoomOut { display: none; }
   .decor { max-width: calc(100% - 20px); width: calc(100% - 20px); }

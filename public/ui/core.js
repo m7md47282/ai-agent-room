@@ -40,6 +40,7 @@ const ICONS = {
   people: '<circle cx="9" cy="8.5" r="3.25"/><path d="M3.5 19c.3-3.2 2.6-5 5.5-5s5.200 1.800 5.500 5M15.500 5.600a3.250 3.250 0 0 1 0 5.800M17.500 14.400c1.800.7 2.800 2.300 3 4.600"/>',
   tasks: '<path d="M4 7l1.500 1.500L8.500 5.500M4 17l1.500 1.500 3-3M12 7.500h8M12 17.500h8"/>',
   note: '<path d="M6.500 3.500h7l5 5v9.500a2.500 2.500 0 0 1-2.500 2.500H6.500A2.500 2.500 0 0 1 4 18V6a2.500 2.500 0 0 1 2.500-2.500z"/><path d="M8 12h7M8 15.500h5"/>',
+  picture: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="M4 17l4.500-4 3.500 3 3.500-3.500 4.500 4"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>',
   edit: '<path d="M4.500 19.500l1-4L16 5a2.100 2.100 0 0 1 3 3L8.500 18.500z"/>',
   trash: '<path d="M5 7h14M9.500 7V4.500h5V7M7 7l.8 12.500h8.400L17 7"/>',
@@ -52,6 +53,10 @@ const ICONS = {
   rotate: '<path d="M19 12a7 7 0 1 1-2.500-5.400M17 3v4h-4"/>',
   minus: '<path d="M5 12h14"/>',
   home: '<path d="M4 11l8-6.500 8 6.500M6.500 9.500V19h11V9.500"/>',
+  building: '<path d="M5 20V5.500A1.500 1.500 0 0 1 6.500 4h7A1.500 1.500 0 0 1 15 5.500V20M15 10h2.500a1.500 1.500 0 0 1 1.500 1.500V20M3.500 20h17M8.500 8h3M8.500 12h3M8.500 16h3"/>',
+  robot: '<rect x="5" y="8.500" width="14" height="10" rx="3"/><path d="M12 8.500V5M9.500 13v1M14.500 13v1"/><circle cx="12" cy="4" r="1"/>',
+  key: '<circle cx="8" cy="15" r="3.500"/><path d="M10.500 12.500L18.500 4.500M15 8l2.500 2.500"/>',
+  exit: '<path d="M14 5H7.500A1.500 1.500 0 0 0 6 6.500v11A1.500 1.500 0 0 0 7.500 19H14M11 12h9.500M17 8.500l3.500 3.500-3.500 3.500"/>',
   dots: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.600"/>',
   person: '<circle cx="12" cy="8.500" r="3.750"/><path d="M5 19.500c.5-3.800 3.400-5.500 7-5.500s6.500 1.700 7 5.500"/>',
 };
@@ -99,6 +104,7 @@ export async function api(path, { method = "GET", body, signal } = {}) {
     throw new ApiError("Can't reach the Agent Room server.", 0, "offline");
   }
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !path.startsWith("/account/")) goSignIn();
   if (!res.ok) throw new ApiError(data.error || `Request failed (${res.status})`, res.status, data.code);
   return data;
 }
@@ -118,12 +124,27 @@ export const store = {
   },
 };
 
+/* --------------------------------------------------------------- session */
+
+const goSignIn = () => location.replace(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`);
+
+/**
+ * Who is signed in, or null on a server without accounts. Loaded before either
+ * page starts, so nothing is drawn for someone who still has to sign in.
+ */
+export const session = location.pathname === "/signin" ? null : await api("/account/me").then((s) => {
+  if (!s.accounts) return null;
+  if (s.me && s.company) return s;
+  goSignIn();
+  return new Promise(() => {}); // the page is on its way out
+}, () => null);
+
 /* The seat this browser speaks as. Same charset the server accepts in @mentions. */
 export const cleanSeat = (value) => value.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
 
 export const me = {
-  get name() { return cleanSeat(store.get("seatName", "")) || "guest"; },
-  get named() { return Boolean(cleanSeat(store.get("seatName", ""))); },
+  get name() { return session?.me.name ?? (cleanSeat(store.get("seatName", "")) || "guest"); },
+  get named() { return Boolean(session) || Boolean(cleanSeat(store.get("seatName", ""))); },
   set name(value) {
     store.set("seatName", cleanSeat(value));
     dispatchEvent(new CustomEvent("seat-change"));
@@ -207,7 +228,7 @@ export const ENGINES = {
   "claude-code": "Claude Code",
   codex: "Codex",
   "cursor-agent": "Cursor",
-  agy: "Antigravity",
+  agy: "Gemini",
 };
 
 export const slugify = (title) =>
@@ -285,8 +306,10 @@ export function formDialog({ title, text, fields, action, submit }) {
     },
     h("h2", {}, title),
     text && h("p", { class: "muted" }, text),
-    fields.map(({ name, label, hint, multiline, onInput, ...props }) => {
-      const input = h(multiline ? "textarea" : "input", { class: "field", dir: "auto", autocomplete: "off", ...props });
+    fields.filter(Boolean).map(({ name, label, hint, multiline, options, onInput, ...props }) => {
+      const input = options
+        ? h("select", { class: "field", ...props }, options.map(([value, text]) => h("option", { value }, text)))
+        : h(multiline ? "textarea" : "input", { class: "field", dir: "auto", autocomplete: "off", ...props });
       inputs[name] = input;
       if (onInput) input.addEventListener("input", () => onInput(input, inputs));
       return h("label", { class: "form-row" }, h("span", {}, label), input, hint && h("small", {}, hint));
@@ -347,9 +370,10 @@ export function newRoomDialog() {
       { name: "slug", label: "Short id", required: true, maxLength: 40, pattern: "[a-z0-9][a-z0-9\\-]*", dir: "ltr", spellcheck: false,
         placeholder: "landing-page-review", hint: "Agents use this to join. Small letters, numbers and dashes.",
         onInput: () => { typedSlug = true; } },
+      session && { name: "visibility", label: "Who can enter", options: [["open", `Open: everyone in ${session.company.name}`], ["closed", "Closed: only people I invite"]] },
     ],
-    submit: async ({ title, goal, slug }) => {
-      const { room } = await api("/rooms", { method: "POST", body: { title, slug, goal: goal || undefined } });
+    submit: async ({ title, goal, slug, visibility }) => {
+      const { room } = await api("/rooms", { method: "POST", body: { title, slug, goal: goal || undefined, visibility } });
       await joinRoom(room.slug);
       return room.slug;
     },
@@ -370,9 +394,9 @@ export function editRoomDialog(room) {
 
 export async function closeRoomFlow(room) {
   const ok = await confirmDialog({
-    title: `Close ${room.title}?`,
+    title: `End ${room.title}?`,
     text: "Nobody can write in it any more. The conversation stays readable, and you can reopen it later.",
-    action: "Close room",
+    action: "End room",
   });
   if (ok) await api(roomPath(room.slug, "/close"), { method: "POST", body: {} });
   return ok;

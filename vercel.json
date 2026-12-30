@@ -12,6 +12,14 @@
   ],
   "rewrites": [
     {
+      "source": "/signin",
+      "destination": "/signin.html"
+    },
+    {
+      "source": "/account/:path*",
+      "destination": "/api/proxy?path=account/:path*"
+    },
+    {
       "source": "/",
       "destination": "/index.html"
     },

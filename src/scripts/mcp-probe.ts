@@ -6,7 +6,7 @@
  */
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { join } from "node:path";
 import { config } from "../config.js";
 
@@ -25,6 +25,9 @@ const transport = new StdioClientTransport({
   command: "npx",
   args: ["tsx", join(config.projectRoot, "src", "mcp", "server.ts")],
   cwd: config.projectRoot,
+  // Only a few variables are passed on by default, and this isn't one of them:
+  // without it the probe would test whatever server .env points to.
+  env: { ...getDefaultEnvironment(), ORCHESTRATOR_URL: config.orchestratorUrl, ...(process.env.AGENT_ROOM_KEY ? { AGENT_ROOM_KEY: process.env.AGENT_ROOM_KEY } : {}) },
   stderr: "ignore",
 });
 

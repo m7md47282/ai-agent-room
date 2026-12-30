@@ -6,7 +6,7 @@
  * and a misbehaving participant cannot route around them.
  */
 
-import Fastify from "fastify";
+import Fastify, { type FastifyRequest } from "fastify";
 import { readFileSync } from "node:fs";
 import { join, resolve, relative, isAbsolute } from "node:path";
 import { config } from "../config.js";
@@ -29,16 +29,16 @@ import {
   listCharacters,
   listCharacterLooks,
   getItemPicture,
+  getMessageImage,
+  readPictures,
   listRoomItems,
   listTasks,
   listSeatCharacters,
   listSeatScales,
-  pageCursor,
   updateRoom,
   setSeatScale,
   updateTask,
   getBillingPreflight,
-  getMessages,
   getRoom,
   getSharedDoc,
   getWorldSnapshot,
@@ -47,15 +47,19 @@ import {
   latestSeq,
   listParticipants,
   listRooms,
+  readMessages,
+  roomStatus,
+  waitInRoom,
   postMessage,
   RoomError,
   setBillingPreflight,
-  touchParticipant,
   updateRoomItem,
   updateSharedDoc,
   upsertCharacter,
 } from "./store.js";
-import { ensureListening, stopListening, waitForMessage, waiterCount } from "./waiters.js";
+import { accountsOn, runAs } from "./access.js";
+import { accountApi, checkOrigin, identify, publicAccountApi, type AccountReply, type AccountRequest, type Caller } from "./accounts.js";
+import { ensureListening, stopListening, waiterCount } from "./waiters.js";
 
 // Before anything else. If the environment can bill us, we do not start.
 assertNoMeteredBilling();
@@ -103,6 +107,53 @@ app.addHook("preHandler", async () => {
   await ensureArtifactSchema();
 });
 
+// ---------------------------------------------------------------- accounts
+
+const callerOf = (req: FastifyRequest): Caller => ({
+  cookie: req.headers.cookie,
+  authorization: req.headers.authorization,
+  origin: req.headers.origin,
+  host: req.headers.host,
+  ip: req.ip,
+  secure: false,
+});
+
+// Pages, scripts and looks that hold no company data, and the sign-in itself.
+const PUBLIC = /^\/(world|signin|health|(ui|assets)\/.*|account\/.*)?$/;
+
+// Everything after this runs as the person or agent who sent the request.
+app.addHook("preHandler", (req, _reply, done) => {
+  if (!accountsOn() || PUBLIC.test(req.url.split("?")[0]!)) return done();
+  const caller = callerOf(req);
+  Promise.resolve()
+    .then(() => { checkOrigin(req.method, caller); return identify(caller); })
+    .then((who) => {
+      if (!who) throw new RoomError("Sign in first.", 401, "sign_in");
+      // Files on this computer and its billing state belong to no company.
+      if (/^\/(media|system)\//.test(req.url)) throw new RoomError("not found", 404, "not_found");
+      runAs(who, () => done());
+    })
+    .catch(done);
+});
+
+app.all<{ Params: { "*": string } }>("/account/*", async (req, reply) => {
+  const request: AccountRequest = {
+    method: req.method,
+    parts: req.params["*"].split("/").filter(Boolean),
+    body: (req.body ?? {}) as Record<string, unknown>,
+    caller: callerOf(req),
+  };
+  checkOrigin(req.method, request.caller);
+  let result: AccountReply | null = await publicAccountApi(request);
+  if (!result) {
+    const who = await identify(request.caller);
+    if (!who) throw new RoomError("Sign in first.", 401, "sign_in");
+    result = await runAs(who, () => accountApi(request));
+  }
+  if (result.cookie) reply.header("set-cookie", result.cookie);
+  return reply.code(result.status).header("cache-control", "no-store").send(result.body);
+});
+
 // -------------------------------------------------------------------- ui
 
 // Single static page, read per request so edits show up without a restart.
@@ -111,6 +162,11 @@ app.addHook("preHandler", async () => {
 app.get("/", async (_req, reply) => {
   const html = readFileSync(join(config.projectRoot, "public", "index.html"), "utf8");
   return reply.type("text/html; charset=utf-8").send(html);
+});
+
+app.get("/signin", async (_req, reply) => {
+  const html = readFileSync(join(config.projectRoot, "public", "signin.html"), "utf8");
+  return reply.type("text/html").send(html);
 });
 
 app.get("/world", async (_req, reply) => {
@@ -351,14 +407,14 @@ app.post<{ Body: { seat_name: string; scale: number } }>(
   },
 );
 
-app.post<{ Body: { slug: string; title: string; goal?: string; turn_ceiling?: number } }>(
+app.post<{ Body: { slug: string; title: string; goal?: string; turn_ceiling?: number; visibility?: string } }>(
   "/rooms",
   async (req, reply) => {
-    const { slug, title, goal, turn_ceiling } = req.body ?? ({} as never);
+    const { slug, title, goal, turn_ceiling, visibility } = req.body ?? ({} as never);
     if (!slug || !title) {
       return reply.code(400).send({ error: "slug and title are required" });
     }
-    const room = await createRoom({ slug, title, goal, turnCeiling: turn_ceiling });
+    const room = await createRoom({ slug, title, goal, turnCeiling: turn_ceiling, visibility });
     return reply.code(201).send({ room });
   },
 );
@@ -376,39 +432,7 @@ app.patch<{
   return { room: await updateRoom(req.params.slug, { title, goal, reopen }) };
 });
 
-app.get<{ Params: { slug: string } }>("/rooms/:slug/status", async (req) => {
-  const room = await getRoom(req.params.slug);
-  const [participants, seq] = await Promise.all([
-    listParticipants(room.id),
-    latestSeq(room.id),
-  ]);
-
-  return {
-    room: {
-      slug: room.slug,
-      title: room.title,
-      goal: room.goal,
-      status: room.status,
-      turns_used: room.turns_used,
-      turn_ceiling: room.turn_ceiling,
-      turns_remaining: Math.max(0, room.turn_ceiling - room.turns_used),
-    },
-    latest_seq: seq,
-    // Presence is computed client-side from last_seen_at, so the client needs
-    // the server's own clock rather than comparing against its local Date.now()
-    // — otherwise a skewed system clock reads every seat as offline or online.
-    now: new Date().toISOString(),
-    participants: participants.map((p) => ({
-      name: p.name,
-      role: p.role,
-      kind: p.kind,
-      engine: p.engine,
-      pool: p.pool,
-      status: p.status,
-      last_seen_at: p.last_seen_at,
-    })),
-  };
-});
+app.get<{ Params: { slug: string } }>("/rooms/:slug/status", (req) => roomStatus(req.params.slug));
 
 app.post<{
   Params: { slug: string };
@@ -447,16 +471,18 @@ app.delete<{ Params: { slug: string; name: string } }>(
 
 app.post<{
   Params: { slug: string };
-  Body: { author: string; body: string; kind?: string; counts_toward_ceiling?: boolean };
+  Body: { author: string; body?: string; images?: string[]; kind?: string; counts_toward_ceiling?: boolean };
 }>("/rooms/:slug/say", async (req, reply) => {
-  const { author, body, kind, counts_toward_ceiling } = req.body ?? ({} as never);
-  if (!author || !body) {
-    return reply.code(400).send({ error: "author and body are required" });
+  const { author, body = "", kind, counts_toward_ceiling } = req.body ?? ({} as never);
+  const pictures = readPictures(req.body?.images);
+  if (!author || (!body && !pictures.length)) {
+    return reply.code(400).send({ error: "author and a body or images are required" });
   }
 
   const result = await postMessage(req.params.slug, {
     author,
     body,
+    pictures,
     kind: (kind as never) ?? "say",
     countsTowardCeiling: counts_toward_ceiling,
   });
@@ -467,20 +493,27 @@ app.post<{
     turns_used: result.room.turns_used,
     turn_ceiling: result.room.turn_ceiling,
     mentions: result.mentions,
+    not_shared: result.not_shared,
   };
+});
+
+app.get<{ Params: { slug: string; id: string } }>("/rooms/:slug/images/:id", async (req, reply) => {
+  const { type, bytes } = await getMessageImage(req.params.slug, req.params.id);
+  return reply
+    .type(type)
+    .header("cache-control", "private, max-age=3600")
+    .header("x-content-type-options", "nosniff")
+    .send(bytes);
 });
 
 app.get<{
   Params: { slug: string };
   Querystring: { after?: string; limit?: string; tail?: string };
 }>("/rooms/:slug/messages", async (req) => {
-  const room = await getRoom(req.params.slug);
-  const after = num(req.query.after, 0);
   // tail=1 returns the most recent N rather than the earliest N — what an
   // initial transcript load wants once a room has more than `limit` messages.
   const tail = req.query.tail === "1" || req.query.tail === "true";
-  const messages = await getMessages(room.id, after, num(req.query.limit, 200), tail);
-  return { messages, latest_seq: pageCursor(messages, after, await latestSeq(room.id)) };
+  return readMessages(req.params.slug, num(req.query.after, 0), num(req.query.limit, 200), tail);
 });
 
 /**
@@ -494,46 +527,11 @@ app.get<{
   Params: { slug: string };
   Querystring: { after?: string; timeout?: string; agent?: string };
 }>("/rooms/:slug/wait", async (req) => {
-  const room = await getRoom(req.params.slug);
-  const after = num(req.query.after, 0);
-
   const timeoutSec = Math.min(
     Math.max(num(req.query.timeout, config.roomWaitMaxSeconds), 1),
     config.roomWaitMaxSeconds,
   );
-
-  if (req.query.agent) {
-    await touchParticipant(room.id, req.query.agent);
-  }
-
-  // Anything already queued means no reason to block.
-  let messages = await getMessages(room.id, after);
-  if (messages.length === 0) {
-    await waitForMessage(room.id, after, timeoutSec * 1000);
-    messages = await getMessages(room.id, after);
-  }
-
-  const fresh = await getRoom(req.params.slug);
-
-  // Tell the caller when it was addressed by name. A polling seat should not
-  // have to re-parse every body to find out someone asked it for something.
-  const me = req.query.agent;
-  const mentioningMe = me
-    ? messages.filter((m) => {
-        const list = (m.meta as { mentions?: string[] }).mentions;
-        return Array.isArray(list) && list.includes(me);
-      })
-    : [];
-
-  return {
-    messages,
-    latest_seq: pageCursor(messages, after, await latestSeq(room.id)),
-    timed_out: messages.length === 0,
-    room_status: fresh.status,
-    turns_remaining: Math.max(0, fresh.turn_ceiling - fresh.turns_used),
-    mentioned: mentioningMe.length > 0,
-    mentioned_in: mentioningMe.map((m) => Number(m.seq)),
-  };
+  return waitInRoom(req.params.slug, num(req.query.after, 0), timeoutSec, req.query.agent || null);
 });
 
 app.post<{ Params: { slug: string }; Body: { additional_turns?: number } }>(
